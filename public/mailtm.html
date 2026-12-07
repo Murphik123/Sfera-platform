@@ -668,7 +668,8 @@
         if (!token) window.location.href = 'login.html';
 
         const user = JSON.parse(localStorage.getItem('sfera_user') || localStorage.getItem('user') || '{"username":"User","role":"user"}');
-        document.getElementById('username').textContent = user.username || 'User';
+        const myMailbox = user.mailbox || (user.username ? user.username.toLowerCase() + '@dtm.tm' : '');
+        document.getElementById('username').textContent = myMailbox ? `${user.username} (${myMailbox})` : (user.username || 'User');
 
         const backLink = document.getElementById('backLink');
         if (backLink) {
@@ -761,7 +762,7 @@
                     const old = previous.get(m.id);
                     return {
                         ...m,
-                        attachments: [],
+                        attachments: Array.isArray(m.attachments) ? m.attachments : [],
                         starred: old ? Boolean(old.starred) : false,
                         folder: old && old.folder === 'trash' ? 'trash' : m.folder,
                         unread: old && old.unread === false ? false : m.unread
@@ -779,10 +780,7 @@
             try {
                 const stored = JSON.parse(localStorage.getItem(MAIL_STORE_KEY) || '[]');
                 mails = Array.isArray(stored) ? stored : [];
-                if (mails.length === 0) {
-                    mails = generateMockMails();
-                    saveMails();
-                }
+                mails = mails.filter(m => !String(m.id).startsWith('mail-') || m.server);
             } catch (e) {
                 mails = generateMockMails();
                 saveMails();
@@ -1002,7 +1000,13 @@
 
             if (viewAttachments) {
                 if (mail.attachments && mail.attachments.length) {
-                    viewAttachments.innerHTML = mail.attachments.map(f => `<div class="file">📎 ${f}</div>`).join('');
+                    viewAttachments.innerHTML = mail.attachments.map(f => {
+                        if (typeof f === 'object' && f.url) {
+                            const name = f.originalName || f.filename || 'file';
+                            return `<a class="file" href="${f.url}" target="_blank" download="${name}" style="text-decoration:none;color:#00d4ff;">📎 ${name}</a>`;
+                        }
+                        return `<div class="file">📎 ${f}</div>`;
+                    }).join('');
                 } else {
                     viewAttachments.innerHTML = '';
                 }
@@ -1062,6 +1066,15 @@
             if (modal) modal.classList.remove('active');
         });
 
+        document.getElementById('composeFile')?.addEventListener('change', function() {
+            const labelSpan = document.querySelector('.file-upload-wrapper span');
+            if (!labelSpan) return;
+            const count = this.files ? this.files.length : 0;
+            labelSpan.textContent = count > 0
+                ? `📎 Saýlandy: ${Array.from(this.files).map(f => f.name).join(', ')}`
+                : '📎 Faýl goşmak (islege görä)';
+        });
+
         document.getElementById('composeModal')?.addEventListener('click', function(e) {
             if (e.target === this) this.classList.remove('active');
         });
@@ -1118,11 +1131,26 @@
             }
 
             try {
-                const data = await apiMail('/send', {
+                const formData = new FormData();
+                formData.append('to', to);
+                formData.append('subject', subject);
+                formData.append('text', body);
+                if (fileInput?.files) {
+                    Array.from(fileInput.files).forEach(f => formData.append('attachments', f));
+                }
+
+                const res = await fetch('/api/mail/send', {
                     method: 'POST',
-                    body: JSON.stringify({ to, subject, text: body })
+                    headers: { 'Authorization': `Bearer ${token}` },
+                    body: formData
                 });
+                const data = await res.json().catch(() => ({}));
+                if (res.status === 401) { window.location.href = 'login.html'; return; }
+                if (!res.ok || data.success === false) throw new Error(data.message || 'Mail error');
+
                 document.getElementById('composeModal')?.classList.remove('active');
+                const labelSpan = document.querySelector('.file-upload-wrapper span');
+                if (labelSpan) labelSpan.textContent = '📎 Faýl goşmak (islege görä)';
                 showToast(tr('send_success', 'Hat iberildi!'), 'success');
                 await syncServerMails();
                 if (data) return;
@@ -1177,7 +1205,7 @@
                 const mailSocket = window.io(window.location.origin, { auth: { token }, transports: ['websocket', 'polling'] });
                 mailSocket.on('new_mail', mail => {
                     if (!mail || mails.some(m => m.id === mail.id)) return;
-                    mails.unshift({ ...mail, attachments: [], starred: false });
+                    mails.unshift({ ...mail, attachments: Array.isArray(mail.attachments) ? mail.attachments : [], starred: false });
                     saveMails();
                     renderMails();
                     showToast('Täze hat: ' + (mail.subject || ''), 'info');
@@ -1215,12 +1243,8 @@
             renderMails();
         });
 
-        document.getElementById('refreshBtn')?.addEventListener('click', function() {
-            const stored = localStorage.getItem(MAIL_STORE_KEY);
-            if (stored) {
-                try { mails = JSON.parse(stored); } catch (e) {}
-            }
-            renderMails();
+        document.getElementById('refreshBtn')?.addEventListener('click', async function() {
+            await syncServerMails();
             showToast('Täzelendi!', 'success');
         });
 

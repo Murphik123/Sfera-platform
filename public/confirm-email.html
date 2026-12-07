@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="tm">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SFERA — E-poçta tassyklamasy</title>
+  <style>
+    :root { --bg:#03080e; --card:rgba(10,18,32,0.75); --border:rgba(0,212,255,0.22); --text:#dbe9ff; --muted:#9bb3cc; --accent:#00d4ff; }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: Inter, system-ui, Arial, sans-serif; }
+    body { min-height: 100vh; background: radial-gradient(circle at 20% 20%, rgba(0,212,255,0.16), transparent 50%), radial-gradient(circle at 80% 80%, rgba(0,255,163,0.12), transparent 50%), var(--bg); color: var(--text); display: flex; align-items: center; justify-content: center; padding: 24px; }
+    .card { width: 100%; max-width: 440px; background: var(--card); backdrop-filter: blur(30px); border: 1px solid var(--border); border-radius: 24px; padding: 36px 32px; text-align: center; box-shadow: 0 25px 60px rgba(0,0,0,.45); }
+    .logo { width: 56px; height: 56px; margin: 0 auto 20px; border-radius: 16px; background: linear-gradient(135deg, #00d4ff, #1f6bff); display: grid; place-items: center; font-weight: 800; font-size: 22px; color: white; }
+    h1 { font-size: 22px; font-weight: 800; margin-bottom: 10px; }
+    p { color: var(--muted); font-size: 15px; line-height: 1.55; margin-bottom: 24px; }
+    .status { display: none; margin-bottom: 24px; padding: 14px 16px; border-radius: 12px; font-size: 14px; }
+    .status.ok { display: block; background: rgba(0,255,163,.12); border: 1px solid rgba(0,255,163,.35); color: #00ffa3; }
+    .status.err { display: block; background: rgba(255,0,0,.15); border: 1px solid rgba(255,0,0,.3); color: #ff6b6b; }
+    .status.loading { display: block; background: rgba(0,212,255,.1); border: 1px solid rgba(0,212,255,.3); color: #00d4ff; }
+    .btn { display: inline-block; background: linear-gradient(135deg, #00d4ff, #008cff); color: white; text-decoration: none; padding: 13px 28px; border-radius: 14px; font-weight: 700; font-size: 15px; }
+    .btn.hidden { display: none; }
+    .lang { margin-top: 24px; display: flex; justify-content: center; gap: 10px; }
+    .lang button { background: rgba(255,255,255,0.05); border: 1px solid var(--border); color: var(--muted); padding: 6px 12px; border-radius: 8px; cursor: pointer; font-size: 12px; font-weight: 700; }
+    .lang button.active { border-color: var(--accent); color: var(--accent); }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div class="logo">S</div>
+    <h1 id="title">E-poçta tassyklamasy</h1>
+    <p id="subtitle">E-poçtaňyz barlanylýar…</p>
+    <div id="status" class="status loading"><span id="statusText">Bu baglanyşyk barlanylýar…</span></div>
+    <a id="homeBtn" class="btn hidden" href="login.html">Sfera-a geçmek</a>
+    <div class="lang">
+      <button data-lang="tm">TM</button>
+      <button data-lang="ru">RU</button>
+      <button data-lang="en">EN</button>
+    </div>
+  </div>
+  <script>
+    const i18n = {
+      tm: { title: 'E-poçta tassyklamasy', subtitle: 'E-poçtaňyz barlanylýar…', success: 'E-poçtaňyz üstünlikli tassyklanyldy!', successSub: 'Indi Sfera platformasyny doly ulanyp bilersiňiz.', error: 'Bu baglanyşyk nädogry ýa-da möhleti gutardy.', errorSub: 'Täzeden hasaba alyň ýa-da goldawa ýüz tutuň.', button: 'Sfera-a geçmek' },
+      ru: { title: 'Подтверждение email', subtitle: 'Проверяем ваш адрес…', success: 'Email успешно подтверждён!', successSub: 'Теперь вы можете полноценно пользоваться платформой Sfera.', error: 'Ссылка недействительна или устарела.', errorSub: 'Зарегистрируйтесь заново или обратитесь в поддержку.', button: 'Перейти в Sfera' },
+      en: { title: 'Email confirmation', subtitle: 'We are verifying your email address…', success: 'Email successfully confirmed!', successSub: 'You can now fully use the Sfera platform.', error: 'The link is invalid or has expired.', errorSub: 'Please register again or contact support.', button: 'Go to Sfera' }
+    };
+    let currentLang = localStorage.getItem('sfera_lang') || localStorage.getItem('lang') || 'tm';
+    if (!['tm', 'ru', 'en'].includes(currentLang)) currentLang = 'tm';
+    function applyLang(lang) {
+      currentLang = lang;
+      localStorage.setItem('sfera_lang', lang);
+      const t = i18n[lang];
+      document.getElementById('title').textContent = t.title;
+      document.getElementById('subtitle').textContent = t.subtitle;
+      document.getElementById('homeBtn').textContent = t.button;
+      document.querySelectorAll('.lang button').forEach(btn => btn.classList.toggle('active', btn.dataset.lang === lang));
+    }
+    document.querySelectorAll('.lang button').forEach(btn => btn.addEventListener('click', () => applyLang(btn.dataset.lang)));
+    applyLang(currentLang);
+    (async () => {
+      const token = new URLSearchParams(window.location.search).get('token');
+      const statusEl = document.getElementById('status');
+      const statusText = document.getElementById('statusText');
+      const homeBtn = document.getElementById('homeBtn');
+      const subtitle = document.getElementById('subtitle');
+      const t = i18n[currentLang];
+      if (!token) {
+        statusEl.className = 'status err'; statusText.textContent = t.error; subtitle.textContent = t.errorSub; homeBtn.classList.remove('hidden'); return;
+      }
+      try {
+        const res = await fetch('/api/auth/confirm-email?token=' + encodeURIComponent(token));
+        const data = await res.json();
+        if (res.ok && data.success) {
+          statusEl.className = 'status ok'; statusText.textContent = t.success; subtitle.textContent = t.successSub;
+        } else {
+          statusEl.className = 'status err'; statusText.textContent = data.message || t.error; subtitle.textContent = t.errorSub;
+        }
+      } catch (e) {
+        statusEl.className = 'status err'; statusText.textContent = t.error; subtitle.textContent = t.errorSub;
+      }
+      homeBtn.classList.remove('hidden');
+    })();
+  </script>
+</body>
+</html>

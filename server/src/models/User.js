@@ -45,6 +45,14 @@ const userSchema = new mongoose.Schema({
         type: Boolean,
         default: false
     }
+,
+    emailVerified: { type: Boolean, default: false },
+    emailConfirmToken: { type: String, default: null },
+    emailConfirmExpires: { type: Date, default: null },
+    resetPasswordToken: { type: String, default: null },
+    resetPasswordExpires: { type: Date, default: null },
+    mailbox: { type: String, unique: true, sparse: true, lowercase: true, trim: true },
+    mailboxStatus: { type: String, enum: ['pending', 'active', 'disabled'], default: 'pending' }
 }, {
     timestamps: true // Автоматически создает и обновляетcreatedAt и updatedAt
 });

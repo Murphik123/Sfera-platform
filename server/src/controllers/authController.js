@@ -1,16 +1,12 @@
 // src/controllers/authController.js
+const crypto = require('crypto');
 const User = require('../models/User');
 const Account = require('../models/Account');
 const Wallet = require('../models/Wallet');
 const { generateToken } = require('../utils/jwt');
 const redisClient = require('../config/redis');
+const { sendRegistrationConfirm, sendPasswordReset, buildMailboxAddress } = require('../services/mailService');
 
-// ============================================================
-// ОПРЕДЕЛЕНИЕ РОЛИ НОВОГО ПОЛЬЗОВАТЕЛЯ
-// admin — если email указан в ADMIN_EMAILS (.env, через запятую)
-//         или в системе ещё нет ни одного администратора (первый пользователь).
-// Иначе — user. Позже админ может менять роли через /api/admin/users/:id.
-// ============================================================
 async function resolveRoleForNewUser(email) {
     const adminEmails = String(process.env.ADMIN_EMAILS || '')
         .split(',')
@@ -23,113 +19,112 @@ async function resolveRoleForNewUser(email) {
     return adminExists ? 'user' : 'admin';
 }
 
-// ============================================================
-// РЕГИСТРАЦИЯ
-// ============================================================
 exports.register = async (req, res) => {
     try {
         const { username, email, password } = req.body;
 
-        console.log('📝 Registration attempt:', { username, email });
-
         if (!username || !email || !password) {
+            return res.status(400).json({ message: 'Укажите логин, email и пароль' });
+        }
+
+        const mailboxAddress = buildMailboxAddress(username);
+        if (!mailboxAddress) {
             return res.status(400).json({
-                message: 'Укажите логин, email и пароль'
+                message: 'Логин должен содержать 2-30 латинских букв, цифр, точек или дефисов и не быть системным'
             });
         }
 
         const existing = await User.findOne({
-            $or: [{ email: email.toLowerCase() }, { username }]
+            $or: [
+                { email: email.toLowerCase() },
+                { username: new RegExp(`^${username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') },
+                { mailbox: mailboxAddress }
+            ]
         });
 
         if (existing) {
             return res.status(400).json({
-                message: 'Пользователь с таким email или логином уже существует'
+                message: 'Пользователь с таким email, логином или почтовым ящиком уже существует'
             });
         }
 
-        // Создание пользователя (пароль передаем в чистом виде — User.js захэширует его сам)
+        const confirmToken = crypto.randomBytes(32).toString('hex');
+
         const user = new User({
             username,
             email: email.toLowerCase(),
-            password, 
-            // Роль НИКОГДА не берётся из запроса клиента.
-            role: await resolveRoleForNewUser(email)
+            password,
+            role: await resolveRoleForNewUser(email),
+            mailbox: mailboxAddress,
+            mailboxStatus: 'active',
+            emailVerified: false,
+            emailConfirmToken: confirmToken,
+            emailConfirmExpires: new Date(Date.now() + 24 * 60 * 60 * 1000)
         });
 
         await user.save();
-        console.log('✅ User created:', { id: user._id, username: user.username, role: user.role });
 
-        // Автоматическое создание банковского/финансового счёта
+        try { await new Account({ userId: user._id }).save(); } catch (e) {}
+        try { await new Wallet({ userId: user._id }).save(); } catch (e) {}
+
+        const emailLang = ['tm', 'ru', 'en'].includes(req.body.lang) ? req.body.lang : 'tm';
         try {
-            const account = new Account({ userId: user._id });
-            await account.save();
-            console.log('✅ Account created for user:', user._id);
-        } catch (accountError) {
-            console.log('⚠️ Account creation skipped:', accountError.message);
+            await sendRegistrationConfirm({
+                email: user.email,
+                username: user.username,
+                token: confirmToken,
+                lang: emailLang
+            });
+        } catch (mailErr) {
+            console.error('⚠️ Failed to send confirmation email:', mailErr.message);
         }
-        // Автоматическое создание кошелька
-try {
-    const wallet = new Wallet({ userId: user._id });
-    await wallet.save();
-    console.log('✅ Wallet created for user:', user._id);
-} catch (walletError) {
-    console.log('⚠️ Wallet creation skipped:', walletError.message);
-}
 
         const token = generateToken(user._id);
+        try { await redisClient.set(`session:${user._id}`, token); } catch (e) {}
 
-        try {
-            await redisClient.set(`session:${user._id}`, token);
-        } catch (redisError) {
-            console.log('⚠️ Redis session save skipped:', redisError.message);
-        }
-
-        // Realtime: новый пользователь сразу появляется в мессенджере, почте и т.д.
         const io = req.app && req.app.get('io');
         if (io) {
             io.emit('user_registered', {
                 id: String(user._id),
                 _id: String(user._id),
                 username: user.username,
+                mailbox: user.mailbox,
                 avatar: user.avatar || '',
                 online: false
             });
         }
 
         res.status(201).json({
-            message: 'Пользователь успешно зарегистрирован',
+            message: 'Пользователь успешно зарегистрирован. Проверьте почту для подтверждения.',
+            needEmailConfirm: true,
             token,
             user: {
                 id: user._id,
                 username: user.username,
                 email: user.email,
+                mailbox: user.mailbox,
+                emailVerified: false,
                 role: user.role
             }
         });
-
     } catch (error) {
         console.error('❌ Registration error:', error);
         res.status(500).json({ message: 'Ошибка при регистрации', error: error.message });
     }
 };
 
-// ============================================================
-// ЛОГИН
-// ============================================================
 exports.login = async (req, res) => {
     try {
         const { email, password } = req.body;
-
-        console.log('📥 Login attempt:', email);
-
         if (!email || !password) {
-            return res.status(400).json({
-                message: 'Укажите email и пароль'
-            });
+            return res.status(400).json({ message: 'Укажите email и пароль' });
         }
 
-        const user = await User.findOne({ email: email.toLowerCase() });
+        const identifier = String(email).trim().toLowerCase();
+        const user = await User.findOne({
+            $or: [{ email: identifier }, { mailbox: identifier }]
+        });
+
         if (!user) {
             return res.status(401).json({ message: 'Неверный email или пароль' });
         }
@@ -138,21 +133,25 @@ exports.login = async (req, res) => {
             return res.status(403).json({ message: 'Аккаунт заблокирован' });
         }
 
-        // Проверка пароля через метод модели User.js
         const match = await user.comparePassword(password);
         if (!match) {
             return res.status(401).json({ message: 'Неверный email или пароль' });
         }
 
-        const token = generateToken(user._id);
-
-        // Сохранение сессии в Redis / RedisMock
-        try {
-            await redisClient.set(`session:${user._id}`, token);
-            console.log('✅ Redis session saved');
-        } catch (redisError) {
-            console.log('⚠️ Redis session save skipped:', redisError.message);
+        if (!user.mailbox) {
+            const generated = buildMailboxAddress(user.username);
+            if (generated) {
+                const taken = await User.exists({ mailbox: generated });
+                if (!taken) {
+                    user.mailbox = generated;
+                    user.mailboxStatus = 'active';
+                    await user.save();
+                }
+            }
         }
+
+        const token = generateToken(user._id);
+        try { await redisClient.set(`session:${user._id}`, token); } catch (e) {}
 
         res.json({
             token,
@@ -160,35 +159,27 @@ exports.login = async (req, res) => {
                 id: user._id,
                 username: user.username,
                 email: user.email,
+                mailbox: user.mailbox || null,
+                emailVerified: Boolean(user.emailVerified),
                 role: user.role || 'user',
                 avatar: user.avatar || ''
             }
         });
-
     } catch (error) {
         console.error('❌ Login error:', error);
         res.status(500).json({ message: 'Ошибка при входе', error: error.message });
     }
 };
 
-// ============================================================
-// ВЫХОД
-// ============================================================
 exports.logout = async (req, res) => {
     try {
-        const userId = req.userId;
-        if (userId) {
-            await redisClient.del(`session:${userId}`);
-        }
+        if (req.userId) await redisClient.del(`session:${req.userId}`);
         res.json({ message: 'Успешный выход из системы' });
     } catch (error) {
         res.status(500).json({ message: 'Ошибка при выходе', error: error.message });
     }
 };
 
-// ============================================================
-// ПОЛУЧЕНИЕ ПРОФИЛЯ ТЕКУЩЕГО ПОЛЬЗОВАТЕЛЯ (/me)
-// ============================================================
 exports.getMe = async (req, res) => {
     try {
         res.json({
@@ -196,11 +187,115 @@ exports.getMe = async (req, res) => {
                 id: req.user._id,
                 username: req.user.username,
                 email: req.user.email,
+                mailbox: req.user.mailbox || null,
+                emailVerified: Boolean(req.user.emailVerified),
                 role: req.user.role,
                 avatar: req.user.avatar || ''
             }
         });
     } catch (error) {
         res.status(500).json({ message: 'Ошибка при получении профиля', error: error.message });
+    }
+};
+
+exports.confirmEmail = async (req, res) => {
+    try {
+        const token = req.query.token || req.body.token;
+        if (!token) {
+            return res.status(400).json({ success: false, message: 'Токен отсутствует' });
+        }
+        const user = await User.findOne({
+            emailConfirmToken: token,
+            emailConfirmExpires: { $gt: new Date() }
+        });
+        if (!user) {
+            return res.status(400).json({ success: false, message: 'Ссылка недействительна или устарела' });
+        }
+        user.emailVerified = true;
+        user.emailConfirmToken = null;
+        user.emailConfirmExpires = null;
+        await user.save();
+        return res.json({ success: true, message: 'Email успешно подтверждён' });
+    } catch (error) {
+        return res.status(500).json({ success: false, message: 'Ошибка подтверждения', error: error.message });
+    }
+};
+
+exports.forgotPassword = async (req, res) => {
+    try {
+        const identifier = String(req.body.email || '').trim().toLowerCase();
+        if (!identifier) {
+            return res.status(400).json({ success: false, message: 'Укажите email или @dtm.tm адрес' });
+        }
+
+        const user = await User.findOne({
+            $or: [{ email: identifier }, { mailbox: identifier }]
+        });
+
+        if (!user) {
+            return res.json({
+                success: true,
+                message: 'Если аккаунт существует, инструкция отправлена на привязанный email.'
+            });
+        }
+
+        const resetToken = crypto.randomBytes(32).toString('hex');
+        user.resetPasswordToken = resetToken;
+        user.resetPasswordExpires = new Date(Date.now() + 60 * 60 * 1000);
+        await user.save();
+
+        const emailLang = ['tm', 'ru', 'en'].includes(req.body.lang) ? req.body.lang : 'tm';
+        await sendPasswordReset({
+            email: user.email,
+            username: user.username,
+            token: resetToken,
+            lang: emailLang
+        });
+
+        return res.json({
+            success: true,
+            message: 'Инструкция по восстановлению пароля отправлена на email.'
+        });
+    } catch (error) {
+        console.error('❌ forgotPassword error:', error);
+        return res.status(500).json({ success: false, message: 'Ошибка отправки письма', error: error.message });
+    }
+};
+
+exports.resetPassword = async (req, res) => {
+    try {
+        const token = String(req.body.token || '').trim();
+        const newPassword = String(req.body.password || '');
+
+        if (!token || newPassword.length < 6) {
+            return res.status(400).json({
+                success: false,
+                message: 'Некорректный токен или пароль короче 6 символов'
+            });
+        }
+
+        const user = await User.findOne({
+            resetPasswordToken: token,
+            resetPasswordExpires: { $gt: new Date() }
+        });
+
+        if (!user) {
+            return res.status(400).json({
+                success: false,
+                message: 'Ссылка для сброса пароля недействительна или устарела'
+            });
+        }
+
+        user.password = newPassword;
+        user.resetPasswordToken = null;
+        user.resetPasswordExpires = null;
+        await user.save();
+
+        try { await redisClient.del(`session:${user._id}`); } catch (e) {}
+
+        return res.json({ success: true, message: 'Пароль успешно изменён' });
+    } catch (error) {
+        console.error('❌ resetPassword error:', error);
+        return res.status(500).json({ success: false, message: 'Ошибка сброса пароля', error: error.message });
     }
 };

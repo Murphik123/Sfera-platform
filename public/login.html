@@ -240,6 +240,9 @@
                     <button type="button" class="toggle-eye" id="togglePassword">👁️</button>
                 </div>
 
+                <div style="text-align:right;margin:-6px 0 12px;">
+                    <a href="#" id="forgotPasswordLink" style="color:#00d4ff;font-size:13px;text-decoration:none;font-weight:600;" data-i18n="login_forgot">Paroly unutdyňyzmy?</a>
+                </div>
                 <button type="submit" class="login-btn" id="loginBtn" data-i18n="login_button">Girmek</button>
             </form>
 
@@ -334,6 +337,29 @@
             clearTimeout(window.messageTimeout);
             window.messageTimeout = setTimeout(() => { messageEl.style.display = 'none'; }, 5000);
         }
+
+                document.getElementById('forgotPasswordLink')?.addEventListener('click', async (e) => {
+            e.preventDefault();
+            const emailInput = document.getElementById('email').value.trim();
+            const promptText = currentLang === 'ru'
+                ? 'Введите ваш email или адрес @dtm.tm для восстановления пароля:'
+                : currentLang === 'en'
+                    ? 'Enter your email or @dtm.tm address to reset password:'
+                    : 'Paroly dikeltmek üçin email ýa-da @dtm.tm salgyňyzy giriziň:';
+            const target = window.prompt(promptText, emailInput);
+            if (!target || !target.trim()) return;
+            try {
+                const res = await fetch('/api/auth/forgot-password', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ email: target.trim(), lang: currentLang })
+                });
+                const data = await res.json();
+                showMessage(data.message || 'OK', res.ok ? 'success' : 'error');
+            } catch (err) {
+                showMessage('Network error', 'error');
+            }
+        });
 
         // Разогрев сервера
         function wakeupServer() {
