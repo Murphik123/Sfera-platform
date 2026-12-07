@@ -1,3 +1,4 @@
+const { provisionD1Mailbox } = require('../services/mailService');
 // src/controllers/authController.js
 const crypto = require('crypto');
 const User = require('../models/User');
@@ -63,6 +64,21 @@ exports.register = async (req, res) => {
         });
 
         await user.save();
+
+try {
+  const d1Box = await provisionD1Mailbox({
+    username: user.username || username,
+    displayName: user.name || user.username || username,
+    passwordHash: user.password || password
+  });
+  if (d1Box && d1Box.mailbox && !user.mailbox) {
+    user.mailbox = d1Box.mailbox;
+    await user.save();
+  }
+} catch (d1Err) {
+  console.error('D1 mailbox provisioning warning:', d1Err.message);
+}
+
 
         try { await new Account({ userId: user._id }).save(); } catch (e) {}
         try { await new Wallet({ userId: user._id }).save(); } catch (e) {}
