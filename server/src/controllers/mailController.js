@@ -69,7 +69,6 @@ async function findRecipient(value) {
 
   const queries = [
     { mailbox: lower },
-    { email: lower },
     { username: v }
   ];
   if (local) {
