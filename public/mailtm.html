@@ -78,7 +78,7 @@
            ========================================================================== */
         * { margin: 0; padding: 0; box-sizing: border-box; font-family: "Inter", sans-serif; scrollbar-width: thin; scrollbar-color: rgba(0, 212, 255, 0.4) #03080e; }
         html { scroll-behavior: smooth; background-color: var(--dark-bg); }
-        body { background-color: var(--dark-bg); color: var(--white); overflow-x: hidden; position: relative; min-height: 100vh; }
+        body { background-color: var(--dark-bg); color: var(--white); overflow-x: hidden; position: relative; min-height: 100vh; color-scheme: dark; }
         .container { width: min(1400px, 92%); margin: auto; position: relative; z-index: 10; }
 
         /* --- ШАПКА --- */
@@ -1070,11 +1070,13 @@
                     iframe.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
                     
                     // Копируем стили родительского класса .mail-body-view
-                    iframe.srcdoc = `<!DOCTYPE html><html><head><style>
-                        body { font-family: 'Inter', sans-serif; color: #dbe9ff; background: transparent; margin: 0; padding: 0; font-size: 16px; line-height: 1.7; word-break: break-word; }
-                        a { color: #00d4ff; text-decoration: underline; }
+                    iframe.srcdoc = `<!DOCTYPE html><html style="color-scheme: dark;"><head><style>
+                        /* Скрываем внутренний скроллбар, так как скроллится внешний контейнер */
+                        ::-webkit-scrollbar { width: 0px; height: 0px; display: none; }
+                        body { font-family: 'Inter', sans-serif; color: #dbe9ff !important; background: transparent !important; margin: 0; padding: 0; font-size: 16px; line-height: 1.7; word-break: break-word; overflow: hidden; }
+                        a { color: #00d4ff !important; text-decoration: underline; }
                         img { max-width: 100%; height: auto; border-radius: 8px; }
-                        blockquote { border-left: 2px solid #00d4ff; margin: 0; padding-left: 12px; color: #9fb5c8; }
+                        blockquote { border-left: 2px solid #00d4ff !important; margin: 0; padding-left: 12px; color: #9fb5c8 !important; }
                     </style></head><body>${mail.html}</body></html>`;
                     
                     viewBody.innerHTML = '';
