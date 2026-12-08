@@ -661,6 +661,45 @@
                             </tbody>
                         </table>
                     </div>`;
+            } else if (section === 'ai') {
+                contentArea.innerHTML = `
+                    <h1>${t.menu_ai || 'AI çaklamalar'}</h1>
+                    <p class="welcome">Управление прогнозами и аналитикой ИИ.</p>
+                    <div class="admin-card">
+                        <h3>Добавить новый прогноз</h3>
+                        <form id="aiPredictionForm" style="display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap;">
+                            <div><label style="display:block; font-size:12px; margin-bottom:4px; color:var(--text-muted);">Цена (TM Coin)</label><input type="number" step="0.0001" id="predPrice" required style="padding:10px; border-radius:8px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.2); color:white;"></div>
+                            <div><label style="display:block; font-size:12px; margin-bottom:4px; color:var(--text-muted);">Уверенность (%)</label><input type="number" id="predConfidence" min="0" max="100" required style="padding:10px; border-radius:8px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.2); color:white;"></div>
+                            <div><label style="display:block; font-size:12px; margin-bottom:4px; color:var(--text-muted);">Дата</label><input type="date" id="predDate" required style="padding:10px; border-radius:8px; background:rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.2); color:white;"></div>
+                            <button type="submit" class="btn-switch" style="background:var(--primary); color:black; border:none; cursor:pointer; padding:10px 20px;">Добавить</button>
+                        </form>
+                    </div>
+                    <div class="admin-card">
+                        <h3>Последние прогнозы</h3>
+                        <table class="admin-table">
+                            <thead><tr><th>Дата</th><th>Цена (TM Coin)</th><th>Уверенность</th></tr></thead>
+                            <tbody id="aiPredictionsBody"><tr><td colspan="3">Загрузка...</td></tr></tbody>
+                        </table>
+                    </div>
+                `;
+                loadAiPredictions();
+                document.getElementById('aiPredictionForm').addEventListener('submit', async (e) => {
+                    e.preventDefault();
+                    const price = parseFloat(document.getElementById('predPrice').value);
+                    const confidence = parseInt(document.getElementById('predConfidence').value, 10);
+                    const date = document.getElementById('predDate').value;
+                    try {
+                        const res = await fetch('/api/ai/predictions', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ predictedPrice: price, confidence, date })
+                        });
+                        if (!res.ok) throw new Error('Ошибка при создании');
+                        document.getElementById('aiPredictionForm').reset();
+                        loadAiPredictions();
+                        alert('Прогноз успешно добавлен!');
+                    } catch (err) { alert(err.message); }
+                });
             } else {
                 contentArea.innerHTML = `<h1>${t['menu_' + section] || section}</h1><div class="admin-card"><p>Bölüm taýýarlanýar...</p></div>`;
             }
@@ -678,6 +717,28 @@
                 renderSection(this.dataset.section);
             });
         });
+
+        async function loadAiPredictions() {
+            const tbody = document.getElementById('aiPredictionsBody');
+            if (!tbody) return;
+            try {
+                const res = await fetch('/api/ai/predictions');
+                const data = await res.json();
+                if (!Array.isArray(data) || data.length === 0) {
+                    tbody.innerHTML = '<tr><td colspan="3">Нет прогнозов</td></tr>';
+                    return;
+                }
+                tbody.innerHTML = data.map(p => `
+                    <tr>
+                        <td>${new Date(p.date).toLocaleDateString()}</td>
+                        <td style="color: var(--primary); font-weight: bold;">${p.predictedPrice}</td>
+                        <td>${p.confidence}%</td>
+                    </tr>
+                `).join('');
+            } catch (e) {
+                tbody.innerHTML = '<tr><td colspan="3" style="color: #ff4d4d;">Ошибка загрузки прогнозов</td></tr>';
+            }
+        }
 
         function loadStats() {
             const users = JSON.parse(localStorage.getItem('users') || '[]');
@@ -790,8 +851,9 @@
             // ==========================================
         // OVERSIGHT JS
         // ==========================================
-        async function ovFetch(url) {
-            const token = localStorage.getItem('token');
+        async function ovFetch(url, options = {}) {
+            const token = localStorage.getItem('token') || localStorage.getItem('sfera_token');
+            if (!token) throw new Error('Нет токена авторизации');
             const res = await fetch(url, { headers: { 'Authorization': 'Bearer ' + token } });
             if (!res.ok) throw new Error('API error: ' + res.status);
             return res.json();
