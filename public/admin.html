@@ -650,10 +650,10 @@
                     <div class="admin-card">
                         <h3>Platformanyň ýagdaýy</h3>
                         <div class="stat-grid">
-                            <div class="stat-item"><div class="number" id="statUsers">0</div><div class="label" data-i18n="admin_ulanyjylar">Ulanyjylar</div></div>
-                            <div class="stat-item"><div class="number">24</div><div class="label">Sargytlar</div></div>
-                            <div class="stat-item"><div class="number">142</div><div class="label">TM Coin söwdalary</div></div>
-                            <div class="stat-item"><div class="number">8</div><div class="label">Hatlar</div></div>
+                            <div class="stat-item"><div class="number" id="statUsers">0</div><div class="label">Пользователи</div></div>
+                            <div class="stat-item"><div class="number" id="statTransactions">0</div><div class="label">Транзакции</div></div>
+                            <div class="stat-item"><div class="number" id="statListings">0</div><div class="label">Объявления</div></div>
+                            <div class="stat-item"><div class="number" id="statMails">0</div><div class="label">Письма</div></div>
                         </div>
                     </div>
 
@@ -1000,11 +1000,21 @@
     }
 }
 
-        function loadStats() {
-            const users = JSON.parse(localStorage.getItem('users') || '[]');
-            const statUsersEl = document.getElementById('statUsers');
-            if (statUsersEl) statUsersEl.textContent = users.length;
+        async function loadStats() {
+            try {
+                const res = await ovFetch('/api/admin/stats');
+                if (res) {
+                    document.getElementById('statUsers').textContent = res.users || 0;
+                    document.getElementById('statTransactions').textContent = res.transactions || 0;
+                    document.getElementById('statListings').textContent = res.listings || 0;
+                    document.getElementById('statMails').textContent = res.mails || 0;
+                }
+            } catch (e) {
+                console.warn('Не удалось загрузить статистику:', e.message);
+            }
 
+            // Последние 5 юзеров (оставляем как было, но можно тоже сделать через API)
+            const users = JSON.parse(localStorage.getItem('users') || '[]');
             const tbody = document.getElementById('recentUsersBody');
             if (!tbody) return;
             const recent = users.slice(-5).reverse();
