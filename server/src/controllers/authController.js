@@ -71,12 +71,28 @@ try {
     displayName: user.name || user.username || username,
     passwordHash: user.password || password
   });
-  if (d1Box && d1Box.mailbox && !user.mailbox) {
-    user.mailbox = d1Box.mailbox;
+  console.log('[register] D1 mailbox provisioned', {
+    userId: String(user._id),
+    username: user.username,
+    mailbox: d1Box.mailbox,
+    mailboxId: d1Box.mailboxId,
+    addressId: d1Box.addressId,
+    alreadyExists: d1Box.alreadyExists
+  });
+  if (user.mailboxStatus !== 'active') {
+    user.mailboxStatus = 'active';
     await user.save();
   }
 } catch (d1Err) {
-  console.error('D1 mailbox provisioning warning:', d1Err.message);
+  console.error('[register] D1 mailbox provisioning failed', {
+    userId: String(user._id),
+    username: user.username,
+    mailbox: user.mailbox,
+    message: d1Err.message,
+    stack: d1Err.stack
+  });
+  user.mailboxStatus = 'pending';
+  try { await user.save(); } catch (_) {}
 }
 
 

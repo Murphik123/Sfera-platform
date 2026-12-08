@@ -170,7 +170,11 @@ async function queryD1(sql, params = []) {
   if (!res.ok || !data.success) {
     throw new Error(`D1 query failed: ${JSON.stringify(data.errors || data)}`);
   }
-  return data.result?.[0]?.results || [];
+  const first = data.result?.[0];
+  if (first && first.success === false) {
+    throw new Error(`D1 statement failed: ${JSON.stringify(first)}`);
+  }
+  return first?.results || [];
 }
 
 function generateNumericId() {
@@ -185,39 +189,72 @@ async function provisionD1Mailbox({ username, displayName, passwordHash = 'exter
     throw new Error('Invalid or reserved mailbox username');
   }
 
-  const existing = await queryD1('SELECT id FROM addresses WHERE address = ? LIMIT 1', [mailbox]);
-  if (existing.length > 0) {
-    return { mailbox, alreadyExists: true };
-  }
-
-  const userId = generateNumericId();
-  const mailboxId = generateNumericId();
-  const addressId = generateNumericId();
   const createdAt = Date.now();
   const name = String(displayName || username).trim() || username;
 
-  await queryD1(
-    `INSERT INTO users (id, email, name, password_hash, role, status, must_change_password, totp_enabled, preferences, created_at, totp_last_step)
-     VALUES (?, ?, ?, ?, 'member', 'active', 0, 0, '{}', ?, 0)`,
-    [userId, mailbox, name, passwordHash, createdAt]
+  // Проверяем состояние во всех трёх таблицах, чтобы чинить partial state
+  const [existingMailbox] = await queryD1(
+    'SELECT id FROM mailboxes WHERE LOWER(address) = LOWER(?) LIMIT 1',
+    [mailbox]
+  );
+  const [existingAddress] = await queryD1(
+    'SELECT id, mailbox_id FROM addresses WHERE LOWER(address) = LOWER(?) LIMIT 1',
+    [mailbox]
+  );
+  const [existingUser] = await queryD1(
+    'SELECT id FROM users WHERE LOWER(email) = LOWER(?) LIMIT 1',
+    [mailbox]
   );
 
-  await queryD1(
-    `INSERT INTO mailboxes (id, domain_id, address, display_name, kind, signature, auto_reply, forward_to, state, created_at)
-     VALUES (?, ?, ?, ?, 'personal', '', NULL, '[]', 8, ?)`,
-    [mailboxId, D1_DOMAIN_ID, mailbox, name, createdAt]
-  );
+  if (existingMailbox && existingAddress && existingUser) {
+    return {
+      mailbox,
+      alreadyExists: true,
+      userId: existingUser.id,
+      mailboxId: existingMailbox.id,
+      addressId: existingAddress.id
+    };
+  }
 
-  await queryD1(
-    `INSERT INTO addresses (id, address, domain_id, mailbox_id, is_primary, display_name, created_at)
-     VALUES (?, ?, ?, ?, 1, NULL, ?)`,
-    [addressId, mailbox, D1_DOMAIN_ID, mailboxId, createdAt]
-  );
+  const mailboxId = existingMailbox?.id ?? generateNumericId();
+  const addressId = existingAddress?.id ?? generateNumericId();
+  const userId    = existingUser?.id    ?? generateNumericId();
 
+  // 1. mailboxes — главная сущность
+  if (!existingMailbox) {
+    await queryD1(
+      `INSERT INTO mailboxes (id, domain_id, address, display_name, kind, signature, auto_reply, forward_to, state, created_at)
+       VALUES (?, ?, ?, ?, 'personal', '', NULL, '[]', 8, ?)`,
+      [mailboxId, D1_DOMAIN_ID, mailbox, name, createdAt]
+    );
+  }
+
+  // 2. addresses — ссылается на mailboxes.id
+  if (!existingAddress) {
+    await queryD1(
+      `INSERT INTO addresses (id, address, domain_id, mailbox_id, is_primary, display_name, created_at)
+       VALUES (?, ?, ?, ?, 1, NULL, ?)`,
+      [addressId, mailbox, D1_DOMAIN_ID, mailboxId, createdAt]
+    );
+  }
+
+  // 3. users
+  if (!existingUser) {
+    await queryD1(
+      `INSERT INTO users (id, email, name, password_hash, role, status, must_change_password, totp_enabled, preferences, created_at, totp_last_step)
+       VALUES (?, ?, ?, ?, 'member', 'active', 0, 0, '{}', ?, 0)`,
+      [userId, mailbox, name, passwordHash, createdAt]
+    );
+  }
+
+  // 4. mailbox_members — идемпотентно
   await queryD1(
     `INSERT INTO mailbox_members (mailbox_id, user_id, can_send)
-     VALUES (?, ?, 1)`,
-    [mailboxId, userId]
+     SELECT ?, ?, 1
+     WHERE NOT EXISTS (
+       SELECT 1 FROM mailbox_members WHERE mailbox_id = ? AND user_id = ?
+     )`,
+    [mailboxId, userId, mailboxId, userId]
   );
 
   return { mailbox, userId, mailboxId, addressId, alreadyExists: false };
