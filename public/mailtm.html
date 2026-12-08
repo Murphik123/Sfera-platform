@@ -461,6 +461,53 @@
             .compose-modal .form-actions { flex-wrap: wrap; }
             .compose-modal .form-actions button { flex: 1 1 100%; }
         }
+
+        /* ==========================================================================
+           8. КАСТОМНОЕ МОДАЛЬНОЕ ОКНО ПОДТВЕРЖДЕНИЯ (В СТИЛЕ SFERA)
+           ========================================================================== */
+        .sfera-confirm-overlay {
+            display: none; position: fixed; inset: 0;
+            background: rgba(3, 8, 14, 0.6); backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            justify-content: center; align-items: center; z-index: 3000;
+        }
+        .sfera-confirm-overlay.active { display: flex; }
+        
+        .sfera-confirm-box {
+            background: rgba(10, 18, 32, 0.65); backdrop-filter: blur(40px) saturate(200%);
+            -webkit-backdrop-filter: blur(40px) saturate(200%);
+            border: 1px solid rgba(0, 212, 255, 0.25); border-radius: 24px;
+            padding: 24px 32px; max-width: 400px; width: 90%;
+            box-shadow: 0 30px 60px rgba(0,0,0,0.8), inset 0 0 20px rgba(0, 212, 255, 0.05);
+            animation: modalSlideUp 0.3s ease; text-align: center;
+        }
+        .sfera-confirm-box h3 {
+            font-size: 20px; color: #fff; margin-bottom: 12px; font-weight: 800;
+            text-shadow: 0 0 15px rgba(0, 212, 255, 0.4);
+        }
+        .sfera-confirm-box p {
+            font-size: 15px; color: #9fb5c8; margin-bottom: 24px; line-height: 1.5;
+        }
+        .sfera-confirm-actions {
+            display: flex; gap: 12px; justify-content: center;
+        }
+        .sfera-confirm-actions button {
+            padding: 12px 24px; border-radius: 14px; font-weight: 700;
+            cursor: pointer; transition: all 0.3s ease; font-size: 14px; flex: 1;
+        }
+        .sfera-confirm-actions .btn-no {
+            background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.15); color: white;
+        }
+        .sfera-confirm-actions .btn-no:hover {
+            background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.3);
+        }
+        .sfera-confirm-actions .btn-yes {
+            background: linear-gradient(135deg, #ff4b4b 0%, #d90000 100%);
+            border: none; color: white; box-shadow: 0 4px 15px rgba(255, 75, 75, 0.3);
+        }
+        .sfera-confirm-actions .btn-yes:hover {
+            transform: translateY(-2px); box-shadow: 0 6px 20px rgba(255, 75, 75, 0.5);
+        }
     </style>
 </head>
 <body>
@@ -612,6 +659,18 @@
                     <button type="submit" class="btn-send" data-i18n="send">Iber</button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <!-- МОДАЛЬНОЕ ОКНО ПОДТВЕРЖДЕНИЯ -->
+    <div class="sfera-confirm-overlay" id="sferaConfirmModal">
+        <div class="sfera-confirm-box">
+            <h3 id="sferaConfirmTitle">Подтвердите действие</h3>
+            <p id="sferaConfirmMessage">Вы уверены?</p>
+            <div class="sfera-confirm-actions">
+                <button type="button" class="btn-no" id="sferaConfirmNo">Ýatyr</button>
+                <button type="button" class="btn-yes" id="sferaConfirmYes">Hawa</button>
+            </div>
         </div>
     </div>
 
@@ -911,9 +970,13 @@
         // ============================================================
         // 5. МАССОВЫЕ ДЕЙСТВИЯ
         // ============================================================
-        document.getElementById('deleteSelectedBtn')?.addEventListener('click', function() {
+        document.getElementById('deleteSelectedBtn')?.addEventListener('click', async function() {
             if (selectedMails.size === 0) return;
-            if (!confirm(tr('confirm_delete', 'Pozmak isleýärsiňiz?'))) return;
+            const isConfirmed = await showSferaConfirm(
+                tr('confirm_delete_title', 'Pozmak'),
+                tr('confirm_delete', 'Pozmak isleýärsiňiz?')
+            );
+            if (!isConfirmed) return;
             const ids = Array.from(selectedMails);
             ids.forEach(id => {
                 const mail = mails.find(m => m.id === id);
@@ -1211,6 +1274,33 @@
                     showToast('Täze hat: ' + (mail.subject || ''), 'info');
                 });
             }
+        }
+
+        // Функция для красивого окна подтверждения
+        function showSferaConfirm(title, message) {
+            return new Promise((resolve) => {
+                const modal = document.getElementById('sferaConfirmModal');
+                const titleEl = document.getElementById('sferaConfirmTitle');
+                const msgEl = document.getElementById('sferaConfirmMessage');
+                const btnYes = document.getElementById('sferaConfirmYes');
+                const btnNo = document.getElementById('sferaConfirmNo');
+
+                titleEl.textContent = title;
+                msgEl.textContent = message;
+                modal.classList.add('active');
+
+                const cleanup = () => {
+                    modal.classList.remove('active');
+                    btnYes.removeEventListener('click', onYes);
+                    btnNo.removeEventListener('click', onNo);
+                };
+
+                const onYes = () => { cleanup(); resolve(true); };
+                const onNo = () => { cleanup(); resolve(false); };
+
+                btnYes.addEventListener('click', onYes);
+                btnNo.addEventListener('click', onNo);
+            });
         }
 
         function showToast(message, type = 'info') {
