@@ -3,3 +3,18 @@
 
 *.bak-*
 backups/
+
+# local patches & backups
+*.bak
+/fix-d1.js
+/fix-d1-integration.js
+
+# local patches & backups
+*.bak
+/fix-*.js
+/check_*.js
+/diag_*.js
+/find_*.js
+/run_*.js
+/verify_*.js
+/tools/
