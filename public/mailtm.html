@@ -984,10 +984,16 @@
             if (!isConfirmed) return;
             const ids = Array.from(selectedMails);
             for (const id of ids) {
-                const mail = mails.find(m => m.id === id);
-                if (mail) {
-                    mail.folder = 'trash';
-                    // Если это серверное письмо, отправляем запрос на сервер (DELETE)
+                const mailIndex = mails.findIndex(m => m.id === id);
+                if (mailIndex !== -1) {
+                    const mail = mails[mailIndex];
+                    // Если мы уже в корзине, удаляем из массива (из интерфейса) навсегда
+                    if (currentFolder === 'trash') {
+                        mails.splice(mailIndex, 1);
+                    } else {
+                        mail.folder = 'trash';
+                    }
+                    // Синхронизируем с сервером (DELETE)
                     if (mail.server) {
                         apiMail('/' + mail.id, { method: 'DELETE' }).catch(e => console.error('Delete error:', e));
                     }
