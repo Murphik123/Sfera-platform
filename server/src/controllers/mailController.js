@@ -3,7 +3,7 @@ const { Readable } = require('stream');
 const mongoose = require('mongoose');
 const Mail = require('../models/Mail');
 const User = require('../models/User');
-const { sendMail: sendResendMail, FROM, MAIL_DOMAIN } = require('../services/mailService');
+const { sendMail: sendResendMail, FROM, MAIL_DOMAIN, queryD1 } = require('../services/mailService');
 
 function getMailBucket() {
   return new mongoose.mongo.GridFSBucket(mongoose.connection.db, {
@@ -322,7 +322,8 @@ exports.receiveInbound = async (req, res) => {
 
 exports.getMails = async (req, res) => {
   try {
-    const mails = await Mail.find({
+    // 1. Получаем письма из MongoDB (внутренние и отправленные)
+    const mongoMails = await Mail.find({
       $or: [
         { to: req.userId, deletedByRecipient: { $ne: true } },
         { from: req.userId, deletedBySender: { $ne: true } }
@@ -333,7 +334,49 @@ exports.getMails = async (req, res) => {
       .sort({ createdAt: -1 })
       .limit(500);
 
-    res.json({ success: true, mails: mails.map((m) => formatMail(m, req.userId)) });
+    const formattedMongo = mongoMails.map((m) => formatMail(m, req.userId));
+
+    // 2. Получаем письма из Cloudflare D1
+    let formattedD1 = [];
+    try {
+      const user = await User.findById(req.userId).select('mailbox');
+      if (user && user.mailbox) {
+        const d1Rows = await queryD1(
+          `SELECT m.id, m.from_addr, m.from_name, m.subject, m.sent_at, m.is_read, b.text, b.html 
+           FROM messages m 
+           LEFT JOIN message_bodies b ON m.id = b.message_id 
+           WHERE m.delivered_to = ? AND m.direction = 'in' AND m.status != 'trashed'
+           ORDER BY m.sent_at DESC LIMIT 100`,
+          [user.mailbox]
+        );
+
+        formattedD1 = d1Rows.map((row) => ({
+          id: `d1_${row.id}`, // Префикс для D1
+          from: row.from_name || row.from_addr,
+          fromEmail: row.from_addr,
+          to: user.mailbox,
+          toEmail: user.mailbox,
+          subject: row.subject || '(Без темы)',
+          body: row.text || '',
+          html: row.html || '',
+          attachments: [],
+          isExternal: true,
+          date: new Date(row.sent_at).toISOString(),
+          unread: !row.is_read,
+          folder: 'inbox',
+          server: true
+        }));
+      }
+    } catch (d1Error) {
+      console.error('⚠️ Ошибка при получении писем из D1:', d1Error.message);
+    }
+
+    // 3. Объединяем и сортируем по дате (сначала новые)
+    const allMails = [...formattedMongo, ...formattedD1].sort(
+      (a, b) => new Date(b.date) - new Date(a.date)
+    );
+
+    res.json({ success: true, mails: allMails });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
   }
@@ -341,8 +384,21 @@ exports.getMails = async (req, res) => {
 
 exports.markRead = async (req, res) => {
   try {
-    if (!mongoose.Types.ObjectId.isValid(req.params.id)) return res.status(400).json({ success: false });
-    await Mail.updateOne({ _id: req.params.id, to: req.userId }, { read: true });
+    const { id } = req.params;
+
+    // Если это письмо из D1
+    if (id.startsWith('d1_')) {
+      const d1Id = id.replace('d1_', '');
+      const user = await User.findById(req.userId).select('mailbox');
+      if (user && user.mailbox) {
+        await queryD1('UPDATE messages SET is_read = 1 WHERE id = ? AND delivered_to = ?', [d1Id, user.mailbox]);
+      }
+      return res.json({ success: true });
+    }
+
+    // Если из MongoDB
+    if (!mongoose.Types.ObjectId.isValid(id)) return res.status(400).json({ success: false });
+    await Mail.updateOne({ _id: id, to: req.userId }, { read: true });
     res.json({ success: true });
   } catch (error) {
     res.status(500).json({ success: false, message: error.message });
@@ -351,8 +407,21 @@ exports.markRead = async (req, res) => {
 
 exports.deleteMail = async (req, res) => {
   try {
-    if (!mongoose.Types.ObjectId.isValid(req.params.id)) return res.status(400).json({ success: false });
-    const mail = await Mail.findById(req.params.id);
+    const { id } = req.params;
+
+    // Если это письмо из D1
+    if (id.startsWith('d1_')) {
+      const d1Id = id.replace('d1_', '');
+      const user = await User.findById(req.userId).select('mailbox');
+      if (user && user.mailbox) {
+        await queryD1('UPDATE messages SET status = "trashed" WHERE id = ? AND delivered_to = ?', [d1Id, user.mailbox]);
+      }
+      return res.json({ success: true });
+    }
+
+    // Если из MongoDB
+    if (!mongoose.Types.ObjectId.isValid(id)) return res.status(400).json({ success: false });
+    const mail = await Mail.findById(id);
     if (!mail) return res.status(404).json({ success: false });
     if (mail.to && String(mail.to) === String(req.userId)) mail.deletedByRecipient = true;
     else if (mail.from && String(mail.from) === String(req.userId)) mail.deletedBySender = true;

@@ -267,5 +267,6 @@ module.exports = {
   buildMailboxAddress,
   MAIL_DOMAIN,
   FROM,
-  provisionD1Mailbox
+  provisionD1Mailbox,
+  queryD1
 };
