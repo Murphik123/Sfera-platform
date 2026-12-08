@@ -30,6 +30,10 @@ app.use(express.static(path.join(__dirname, '../public'), {
   }
 }));
 
+// SFERA-PATCH: MAINTENANCE MIDDLEWARE
+const maintenanceMiddleware = require('./src/middleware/maintenance');
+app.use(maintenanceMiddleware);
+
 // Динамическое авто-подключение всех маршрутов из src/routes
 const routesDir = path.join(__dirname, 'src/routes');
 
