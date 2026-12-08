@@ -136,7 +136,7 @@ exports.getListings = async (req, res) => {
 
         const filter = status ? { status } : {};
         const listings = await Listing.find(filter)
-            .populate('sellerId', 'username email')
+            .populate('seller', 'username email')
             .skip((page - 1) * limit)
             .limit(limit)
             .sort({ createdAt: -1 });

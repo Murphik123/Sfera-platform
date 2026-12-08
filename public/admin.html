@@ -978,7 +978,7 @@
         }
         
         tbody.innerHTML = items.map(item => {
-            const sellerName = item.sellerId?.username || (item.sellerId ? 'ID: ' + String(item.sellerId).slice(-6) : 'Система');
+            const sellerName = item.seller?.username || (item.seller ? 'ID: ' + String(item.seller).slice(-6) : 'Система');
             const statusBadge = item.status === 'active' 
                 ? '<span class="badge user" style="background: rgba(0,255,170,0.15); color: #00ffa3;">Активно</span>'
                 : '<span class="badge admin" style="background: rgba(255,77,77,0.15); color: #ff4d4d;">Закрыто</span>';
