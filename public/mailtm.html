@@ -876,8 +876,8 @@
             const folderMails = getMailsForFolder(currentFolder);
             const filtered = filterMails(folderMails);
             
-            // БЕРЕМ ТОЛЬКО ПЕРВЫЕ 5 ПИСЕМ
-            const displayMails = filtered.slice(0, 5);
+            // Показываем все отфильтрованные письма
+            const displayMails = filtered;
 
             const inboxCountEl = document.getElementById('inboxCount');
             if (inboxCountEl) {
@@ -1059,7 +1059,39 @@
             if (viewSubject) viewSubject.textContent = mail.subject;
             if (viewFrom) viewFrom.textContent = `${tr('from_label', 'Kimden: ')} ${mail.from}`;
             if (viewDate) viewDate.textContent = `${tr('date_label', 'Senesi: ')} ${new Date(mail.date).toLocaleString(currentLang === 'ru' ? 'ru-RU' : 'en-US')}`;
-            if (viewBody) viewBody.textContent = mail.body || '(Пусто)';
+            if (viewBody) {
+                if (mail.html && mail.html.trim().length > 0) {
+                    // Рендерим HTML в изолированном iframe, чтобы стили письма не ломали платформу
+                    const iframe = document.createElement('iframe');
+                    iframe.style.width = '100%';
+                    iframe.style.border = 'none';
+                    iframe.style.minHeight = '400px';
+                    iframe.style.background = 'transparent';
+                    iframe.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox');
+                    
+                    // Копируем стили родительского класса .mail-body-view
+                    iframe.srcdoc = `<!DOCTYPE html><html><head><style>
+                        body { font-family: 'Inter', sans-serif; color: #dbe9ff; background: transparent; margin: 0; padding: 0; font-size: 16px; line-height: 1.7; word-break: break-word; }
+                        a { color: #00d4ff; text-decoration: underline; }
+                        img { max-width: 100%; height: auto; border-radius: 8px; }
+                        blockquote { border-left: 2px solid #00d4ff; margin: 0; padding-left: 12px; color: #9fb5c8; }
+                    </style></head><body>${mail.html}</body></html>`;
+                    
+                    viewBody.innerHTML = '';
+                    viewBody.appendChild(iframe);
+                    
+                    // Автовысота iframe
+                    iframe.onload = () => {
+                        try {
+                            const height = iframe.contentWindow.document.body.scrollHeight;
+                            iframe.style.height = (height + 20) + 'px';
+                        } catch(e) {}
+                    };
+                } else {
+                    // Если HTML нет, показываем обычный текст
+                    viewBody.textContent = mail.body || '(Пусто)';
+                }
+            }
 
             if (viewAttachments) {
                 if (mail.attachments && mail.attachments.length) {
@@ -1322,7 +1354,7 @@
         // ============================================================
         document.getElementById('selectAllBtn')?.addEventListener('click', function() {
             const folderMails = getMailsForFolder(currentFolder);
-            const filtered = filterMails(folderMails).slice(0, 5); // Берем только те, что отображаются
+            const filtered = filterMails(folderMails); // Берем все отфильтрованные письма
             const allIds = filtered.map(m => m.id);
             const allSelected = allIds.every(id => selectedMails.has(id));
             if (allSelected) {
