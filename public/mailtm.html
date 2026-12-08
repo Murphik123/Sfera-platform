@@ -431,6 +431,11 @@
         .bulk-actions select {
             background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.15);
             color: white; padding: 4px 12px; border-radius: 8px; outline: none;
+            color-scheme: dark;
+        }
+        .bulk-actions select option {
+            background-color: #0a1220; /* Темный фон для опций */
+            color: #ffffff;
         }
 
         footer { 
@@ -588,10 +593,10 @@
                     <div class="bulk-actions" id="bulkActions">
                         <span id="selectedCount">0 saýlandy</span>
                         <select id="moveFolderSelect">
-                            <option value="inbox">Gelen</option>
-                            <option value="sent">Iberilen</option>
-                            <option value="drafts">Garamalar</option>
-                            <option value="trash">Pozulan</option>
+                            <option value="inbox" data-i18n="folder_inbox">Gelen</option>
+                            <option value="sent" data-i18n="folder_sent">Iberilen</option>
+                            <option value="drafts" data-i18n="folder_drafts">Garamalar</option>
+                            <option value="trash" data-i18n="folder_trash">Pozulan</option>
                         </select>
                         <button id="moveSelectedBtn" data-i18n="move_selected">Göçür</button>
                         <button id="deleteSelectedBtn" data-i18n="delete_selected">Poz</button>
@@ -978,10 +983,16 @@
             );
             if (!isConfirmed) return;
             const ids = Array.from(selectedMails);
-            ids.forEach(id => {
+            for (const id of ids) {
                 const mail = mails.find(m => m.id === id);
-                if (mail) mail.folder = 'trash';
-            });
+                if (mail) {
+                    mail.folder = 'trash';
+                    // Если это серверное письмо, отправляем запрос на сервер (DELETE)
+                    if (mail.server) {
+                        apiMail('/' + mail.id, { method: 'DELETE' }).catch(e => console.error('Delete error:', e));
+                    }
+                }
+            }
             selectedMails.clear();
             saveMails();
             renderMails();
@@ -996,10 +1007,16 @@
                 return;
             }
             const ids = Array.from(selectedMails);
-            ids.forEach(id => {
+            for (const id of ids) {
                 const mail = mails.find(m => m.id === id);
-                if (mail) mail.folder = target;
-            });
+                if (mail) {
+                    mail.folder = target;
+                    // Если перемещаем в корзину, вызываем API удаления для серверных писем
+                    if (target === 'trash' && mail.server) {
+                        apiMail('/' + mail.id, { method: 'DELETE' }).catch(e => console.error('Move to trash error:', e));
+                    }
+                }
+            }
             selectedMails.clear();
             saveMails();
             renderMails();
