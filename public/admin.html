@@ -364,6 +364,43 @@
         .oversight-msg.from-b { align-self: flex-end; background: rgba(255,255,255,0.08); border-bottom-right-radius: 4px; }
         .oversight-msg-meta { font-size: 10px; color: var(--primary); margin-bottom: 4px; font-weight: 700; }
         .oversight-msg-time { font-size: 10px; opacity: 0.5; margin-top: 4px; text-align: right; }
+
+        /* КАСТОМНЫЕ МОДАЛЬНЫЕ ОКНА И ТОСТЫ */
+        .sfera-confirm-overlay {
+            display: none; position: fixed; inset: 0;
+            background: rgba(3, 8, 14, 0.6); backdrop-filter: blur(8px);
+            -webkit-backdrop-filter: blur(8px);
+            justify-content: center; align-items: center; z-index: 3000;
+        }
+        .sfera-confirm-overlay.active { display: flex; }
+        .sfera-confirm-box {
+            background: rgba(10, 18, 32, 0.65); backdrop-filter: blur(40px) saturate(200%);
+            -webkit-backdrop-filter: blur(40px) saturate(200%);
+            border: 1px solid rgba(0, 212, 255, 0.25); border-radius: 24px;
+            padding: 24px 32px; max-width: 400px; width: 90%;
+            box-shadow: 0 30px 60px rgba(0,0,0,0.8), inset 0 0 20px rgba(0, 212, 255, 0.05);
+            animation: modalSlideUp 0.3s ease; text-align: center;
+        }
+        @keyframes modalSlideUp { from { opacity: 0; transform: translateY(20px) scale(0.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+        .sfera-confirm-box h3 { font-size: 20px; color: #fff; margin-bottom: 12px; font-weight: 800; text-shadow: 0 0 15px rgba(0, 212, 255, 0.4); }
+        .sfera-confirm-box p { font-size: 15px; color: #9fb5c8; margin-bottom: 24px; line-height: 1.5; }
+        .sfera-confirm-actions { display: flex; gap: 12px; justify-content: center; }
+        .sfera-confirm-actions button { padding: 12px 24px; border-radius: 14px; font-weight: 700; cursor: pointer; transition: all 0.3s ease; font-size: 14px; flex: 1; }
+        .sfera-confirm-actions .btn-no { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.15); color: white; }
+        .sfera-confirm-actions .btn-no:hover { background: rgba(255,255,255,0.1); border-color: rgba(255,255,255,0.3); }
+        .sfera-confirm-actions .btn-yes { background: linear-gradient(135deg, #ff4b4b 0%, #d90000 100%); border: none; color: white; box-shadow: 0 4px 15px rgba(255, 75, 75, 0.3); }
+        .sfera-confirm-actions .btn-yes:hover { transform: translateY(-2px); box-shadow: 0 6px 20px rgba(255, 75, 75, 0.5); }
+
+        .sfera-toast {
+            position: fixed; bottom: 30px; right: 30px;
+            background: rgba(13,28,41,.95); border: 1px solid rgba(0,212,255,.3);
+            border-radius: 16px; padding: 16px 24px; color: white; font-weight: 500;
+            box-shadow: 0 20px 40px rgba(0,0,0,.4); z-index: 4000; animation: slideUp 0.3s ease;
+            backdrop-filter: blur(10px); display: none;
+        }
+        .sfera-toast.success { border-left: 4px solid #00ffa3; }
+        .sfera-toast.error { border-left: 4px solid #ff6b6b; }
+        @keyframes slideUp { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: translateY(0); } }
     </style>
 </head>
 <body>
@@ -448,6 +485,19 @@
             <p data-i18n="footer_copy">© 2026 — Единая цифровая платформа Туркменистана</p>
         </div>
     </footer>
+
+    <!-- КАСТОМНЫЕ ОКНА -->
+    <div class="sfera-confirm-overlay" id="sferaConfirmModal">
+        <div class="sfera-confirm-box">
+            <h3 id="sferaConfirmTitle">Подтвердите действие</h3>
+            <p id="sferaConfirmMessage">Вы уверены?</p>
+            <div class="sfera-confirm-actions">
+                <button type="button" class="btn-no" id="sferaConfirmNo">Отмена</button>
+                <button type="button" class="btn-yes" id="sferaConfirmYes">Да</button>
+            </div>
+        </div>
+    </div>
+    <div class="sfera-toast" id="sferaToast"></div>
 
     <!-- ТВОЯ ЛОГИКА ПЕРЕВОДА И АДМИНКИ -->
     <script>
@@ -812,8 +862,39 @@
             }
         }
 
+        function showSferaConfirm(title, message) {
+            return new Promise((resolve) => {
+                const modal = document.getElementById('sferaConfirmModal');
+                const titleEl = document.getElementById('sferaConfirmTitle');
+                const msgEl = document.getElementById('sferaConfirmMessage');
+                const btnYes = document.getElementById('sferaConfirmYes');
+                const btnNo = document.getElementById('sferaConfirmNo');
+                titleEl.textContent = title;
+                msgEl.textContent = message;
+                modal.classList.add('active');
+                const cleanup = () => {
+                    modal.classList.remove('active');
+                    btnYes.removeEventListener('click', onYes);
+                    btnNo.removeEventListener('click', onNo);
+                };
+                const onYes = () => { cleanup(); resolve(true); };
+                const onNo = () => { cleanup(); resolve(false); };
+                btnYes.addEventListener('click', onYes);
+                btnNo.addEventListener('click', onNo);
+            });
+        }
+
+        function showSferaToast(message, type = 'success') {
+            const toast = document.getElementById('sferaToast');
+            toast.className = 'sfera-toast ' + type;
+            toast.textContent = message;
+            toast.style.display = 'block';
+            setTimeout(() => { toast.style.display = 'none'; }, 3000);
+        }
+
         async function deleteAdminUser(userId) {
-            if (!confirm('Вы уверены, что хотите удалить этого пользователя?')) return;
+            const isConfirmed = await showSferaConfirm('Удаление пользователя', 'Вы уверены, что хотите удалить этого пользователя? Это действие необратимо.');
+            if (!isConfirmed) return;
             try {
                 const res = await fetch('/api/admin/users/' + userId, {
                     method: 'DELETE',
@@ -822,9 +903,9 @@
                 if (!res.ok) throw new Error('Ошибка удаления');
                 const row = document.getElementById('user-row-' + userId);
                 if (row) row.remove();
-                alert('Пользователь удален');
+                showSferaToast('Пользователь успешно удален', 'success');
             } catch (e) {
-                alert('Не удалось удалить: ' + e.message);
+                showSferaToast('Не удалось удалить: ' + e.message, 'error');
             }
         }
 
@@ -839,16 +920,26 @@
                     return;
                 }
                 tbody.innerHTML = txs.map(tx => {
-                    // Умный парсинг имен (если объект - берем username, если строка - обрезаем)
-                    const fromName = tx.from?.username || tx.senderId?.username || (typeof tx.from === 'string' ? tx.from.slice(-6) : 'Система');
-                    const toName = tx.to?.username || tx.receiverId?.username || (typeof tx.to === 'string' ? tx.to.slice(-6) : 'Система');
-                    // Определяем сервис
-                    const service = tx.service || tx.type || tx.currency || 'TM Coin';
+                    // 1. Парсинг отправителя
+                    let fromName = tx.from?.username || tx.sender?.username || tx.senderId?.username || tx.fromUser?.username;
+                    if (!fromName && (tx.from || tx.senderId || tx.sender)) fromName = 'ID: ' + String(tx.from || tx.senderId || tx.sender).slice(-6);
+                    if (!fromName) fromName = 'Система';
+                    
+                    // 2. Парсинг получателя
+                    let toName = tx.to?.username || tx.receiver?.username || tx.receiverId?.username || tx.toUser?.username;
+                    if (!toName && (tx.to || tx.receiverId || tx.receiver)) toName = 'ID: ' + String(tx.to || tx.receiverId || tx.receiver).slice(-6);
+                    if (!toName) toName = 'Система';
+
+                    // 3. Определяем сервис
+                    let service = 'TM Coin';
+                    if (tx.service) service = tx.service;
+                    else if (tx.currency) service = tx.currency;
+                    else if (tx.type && tx.type !== 'transfer') service = tx.type;
                     
                     return `
                     <tr>
                         <td>${tx._id ? tx._id.slice(-6) : '-'}</td>
-                        <td><span style="color: var(--primary); font-weight: 600;">${service}</span></td>
+                        <td><span class="badge admin" style="background: rgba(0,212,255,0.15); color: #00d4ff; border-color: rgba(0,212,255,0.3);">${service}</span></td>
                         <td>${fromName}</td>
                         <td>${toName}</td>
                         <td style="color: var(--accent); font-weight: bold;">${tx.amount || 0} TM</td>
