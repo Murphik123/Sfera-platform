@@ -6,6 +6,9 @@ const { adminAuth } = require('../middleware/adminAuth'); // правильны�
 // Все маршруты требуют прав администратора
 router.use(adminAuth);
 
+router.get('/settings', adminController.getSettings);
+router.post('/settings', adminController.updateSettings);
+
 // Статистика
 router.get('/stats', adminController.getStats);
 

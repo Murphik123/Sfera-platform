@@ -760,9 +760,30 @@
                             <button type="submit" class="btn-switch" style="background:var(--primary); color:black; border:none; cursor:pointer; padding:10px 20px; width:fit-content;">Сохранить настройки</button>
                         </form>
                     </div>`;
-                document.getElementById('adminSettingsForm').addEventListener('submit', (e) => {
+                loadAdminSettings();
+                document.getElementById('adminSettingsForm').addEventListener('submit', async (e) => {
                     e.preventDefault();
-                    alert('Настройки сохранены (Демо)');
+                    const btn = e.target.querySelector('button[type="submit"]');
+                    btn.disabled = true; btn.textContent = 'Сохранение...';
+                    try {
+                        const res = await fetch('/api/admin/settings', {
+                            method: 'POST',
+                            headers: { 
+                                'Content-Type': 'application/json',
+                                'Authorization': 'Bearer ' + (localStorage.getItem('token') || localStorage.getItem('sfera_token'))
+                            },
+                            body: JSON.stringify({
+                                maintenanceMode: document.getElementById('settingMaintenance').checked,
+                                registrationEnabled: document.getElementById('settingRegistration').checked
+                            })
+                        });
+                        if (!res.ok) throw new Error('Ошибка сервера');
+                        showSferaToast('Настройки успешно сохранены!', 'success');
+                    } catch(err) {
+                        showSferaToast('Ошибка сохранения: ' + err.message, 'error');
+                    } finally {
+                        btn.disabled = false; btn.textContent = 'Сохранить настройки';
+                    }
                 });
             } else if (section === 'ai') {
                 contentArea.innerHTML = `
@@ -1017,7 +1038,18 @@
     }
 }
 
-        async function loadStats() {
+        async 
+        async function loadAdminSettings() {
+            try {
+                const res = await ovFetch('/api/admin/settings');
+                if (res) {
+                    document.getElementById('settingMaintenance').checked = res.maintenanceMode;
+                    document.getElementById('settingRegistration').checked = res.registrationEnabled;
+                }
+            } catch(e) { console.warn('Ошибка загрузки настроек:', e.message); }
+        }
+
+        function loadStats() {
             try {
                 const res = await ovFetch('/api/admin/stats');
                 if (res) {

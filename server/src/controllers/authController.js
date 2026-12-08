@@ -22,6 +22,16 @@ async function resolveRoleForNewUser(email) {
 
 exports.register = async (req, res) => {
     try {
+        // Проверка на режим обслуживания и регистрацию
+        const Settings = require('../models/Settings');
+        const globalSettings = await Settings.findOne({ key: 'global' });
+        if (globalSettings && globalSettings.maintenanceMode) {
+            return res.status(503).json({ message: 'Платформа на техобслуживании.' });
+        }
+        if (globalSettings && globalSettings.registrationEnabled === false) {
+            return res.status(403).json({ message: 'Регистрация новых пользователей временно приостановлена.' });
+        }
+
         const { username, email, password } = req.body;
 
         if (!username || !email || !password) {

@@ -4,6 +4,7 @@ const Transaction = require('../models/Transaction');
 const Listing = require('../models/Listing');
 const Mail = require('../models/Mail');
 const Prediction = require('../models/Prediction');
+const Settings = require('../models/Settings');
 
 // Вспомогательная функция для экранирования поискового запроса
 const escapeRegex = (text) => text.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
@@ -251,4 +252,27 @@ exports.deletePrediction = async (req, res) => {
     } catch (err) {
         res.status(500).json({ message: err.message });
     }
+};
+
+// ---------- НАСТРОЙКИ ----------
+exports.getSettings = async (req, res) => {
+    try {
+        let settings = await Settings.findOne({ key: 'global' });
+        if (!settings) settings = await Settings.create({ key: 'global' });
+        res.json(settings);
+    } catch (err) { res.status(500).json({ message: err.message }); }
+};
+
+exports.updateSettings = async (req, res) => {
+    try {
+        const { maintenanceMode, registrationEnabled } = req.body;
+        let settings = await Settings.findOne({ key: 'global' });
+        if (!settings) settings = new Settings({ key: 'global' });
+        
+        if (maintenanceMode !== undefined) settings.maintenanceMode = maintenanceMode;
+        if (registrationEnabled !== undefined) settings.registrationEnabled = registrationEnabled;
+        
+        await settings.save();
+        res.json({ success: true, settings });
+    } catch (err) { res.status(500).json({ message: err.message }); }
 };
