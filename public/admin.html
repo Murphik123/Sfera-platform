@@ -719,7 +719,7 @@
                     <div class="admin-card">
                         <h3>Все транзакции</h3>
                         <table class="admin-table">
-                            <thead><tr><th>ID</th><th>Тип/Сервис</th><th>От кого</th><th>Кому</th><th>Сумма</th><th>Дата</th><th>Статус</th></tr></thead>
+                            <thead><tr><th>ID</th><th>Сервис</th><th>Пользователь</th><th>Операция</th><th>Сумма</th><th>Дата</th><th>Статус</th></tr></thead>
                             <tbody id="adminTxTableBody"><tr><td colspan="7">Загрузка...</td></tr></tbody>
                         </table>
                     </div>`;
@@ -924,22 +924,35 @@
                     return;
                 }
                 tbody.innerHTML = txs.map(tx => {
+                    // 1. Имя пользователя
                     const userName = tx.userId?.username || (tx.userId ? 'ID: ' + String(tx.userId).slice(-6) : 'Система');
                     
+                    // 2. Операция (Перевод, Пополнение и т.д.)
                     let typeLabel = tx.type || 'Операция';
                     if (typeLabel === 'transfer') typeLabel = 'Перевод';
                     if (typeLabel === 'deposit') typeLabel = 'Пополнение';
                     if (typeLabel === 'withdraw') typeLabel = 'Списание';
 
-                    const service = tx.currency || tx.service || 'TM Coin';
+                    // 3. Определение Сервиса (TM Bank / TM Pay / TM Coin)
+                    let serviceLabel = tx.service || tx.provider || tx.paymentMethod || tx.gateway;
+                    if (!serviceLabel) {
+                        // Если бэкенд не передал сервис, пытаемся угадать по валюте
+                        const curr = (tx.currency || '').toUpperCase();
+                        if (curr === 'TMPAY') serviceLabel = 'TM Pay';
+                        else if (curr === 'TMCOIN') serviceLabel = 'TM Coin';
+                        else serviceLabel = 'TM Bank';
+                    }
+
+                    // 4. Валюта (TMT, USD, TM Coin)
+                    const currencyLabel = tx.currency || 'TMT';
                     
                     return `
                     <tr>
                         <td>${tx._id ? tx._id.slice(-6) : '-'}</td>
-                        <td><span class="badge admin" style="background: rgba(0,212,255,0.15); color: #00d4ff; border-color: rgba(0,212,255,0.3);">${service}</span></td>
+                        <td><span class="badge admin" style="background: rgba(0,212,255,0.15); color: #00d4ff; border-color: rgba(0,212,255,0.3);">${serviceLabel}</span></td>
                         <td>${userName}</td>
                         <td><span style="font-size: 12px; color: var(--text-muted);">${typeLabel}</span></td>
-                        <td style="color: var(--accent); font-weight: bold;">${tx.amount || 0} TM</td>
+                        <td style="color: var(--accent); font-weight: bold;">${tx.amount || 0} ${currencyLabel}</td>
                         <td>${tx.createdAt ? new Date(tx.createdAt).toLocaleDateString() : '-'}</td>
                         <td><span class="badge user" style="background: rgba(0,255,170,0.15); color: #00ffa3;">${tx.status || 'success'}</span></td>
                     </tr>
