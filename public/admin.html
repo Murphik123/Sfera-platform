@@ -730,7 +730,7 @@
                     <div class="admin-card">
                         <h3>Объявления маркетплейса</h3>
                         <table class="admin-table">
-                            <thead><tr><th>ID</th><th>Название</th><th>Цена</th><th>Автор</th><th>Дата</th><th>Действия</th></tr></thead>
+                            <thead><tr><th>ID</th><th>Название</th><th>Цена</th><th>Продавец</th><th>Дата</th><th>Статус</th><th>Действия</th></tr></thead>
                             <tbody id="adminListingsTableBody"><tr><td colspan="6">Загрузка...</td></tr></tbody>
                         </table>
                     </div>`;
@@ -946,6 +946,23 @@
                 `;}).join('');
             } catch (e) {
                 tbody.innerHTML = `<tr><td colspan="7" style="color: #ff4d4d;">Ошибка загрузки транзакций: ${e.message}</td></tr>`;
+            }
+        }
+
+        async function deleteAdminListing(listingId) {
+            const isConfirmed = await showSferaConfirm('Удаление объявления', 'Вы уверены, что хотите удалить это объявление?');
+            if (!isConfirmed) return;
+            try {
+                const res = await fetch('/api/admin/listings/' + listingId, {
+                    method: 'DELETE',
+                    headers: { 'Authorization': 'Bearer ' + (localStorage.getItem('token') || localStorage.getItem('sfera_token')) }
+                });
+                if (!res.ok) throw new Error('Ошибка удаления');
+                const row = document.getElementById('listing-row-' + listingId);
+                if (row) row.remove();
+                showSferaToast('Объявление успешно удалено', 'success');
+            } catch (e) {
+                showSferaToast('Не удалось удалить: ' + e.message, 'error');
             }
         }
 
