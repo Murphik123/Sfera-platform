@@ -967,29 +967,38 @@
         }
 
         async function loadAdminListings() {
-            const tbody = document.getElementById('adminListingsTableBody');
-            if (!tbody) return;
-            try {
-                const res = await ovFetch('/api/admin/listings');
-                const items = res.listings || res.data || res;
-                if (!Array.isArray(items) || items.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="6">Нет объявлений</td></tr>';
-                    return;
-                }
-                tbody.innerHTML = items.map(item => `
-                    <tr>
-                        <td>${item._id ? item._id.slice(-6) : '-'}</td>
-                        <td>${item.title || 'Без названия'}</td>
-                        <td>${item.price || 0} TM</td>
-                        <td>${item.author?.username || item.author || '-'}</td>
-                        <td>${item.createdAt ? new Date(item.createdAt).toLocaleDateString() : '-'}</td>
-                        <td><div class="admin-actions"><button class="danger">Удалить</button></div></td>
-                    </tr>
-                `).join('');
-            } catch (e) {
-                tbody.innerHTML = `<tr><td colspan="6" style="color: #ff4d4d;">Ошибка загрузки объявлений</td></tr>`;
-            }
+    const tbody = document.getElementById('adminListingsTableBody');
+    if (!tbody) return;
+    try {
+        const res = await ovFetch('/api/admin/listings');
+        const items = res.listings || res.data || res;
+        if (!Array.isArray(items) || items.length === 0) {
+            tbody.innerHTML = '<tr><td colspan="7">Нет объявлений</td></tr>';
+            return;
         }
+        
+        tbody.innerHTML = items.map(item => {
+            const sellerName = item.sellerId?.username || (item.sellerId ? 'ID: ' + String(item.sellerId).slice(-6) : 'Система');
+            const statusBadge = item.status === 'active' 
+                ? '<span class="badge user" style="background: rgba(0,255,170,0.15); color: #00ffa3;">Активно</span>'
+                : '<span class="badge admin" style="background: rgba(255,77,77,0.15); color: #ff4d4d;">Закрыто</span>';
+            
+            return `
+            <tr id="listing-row-${item._id}">
+                <td>${item._id ? item._id.slice(-6) : '-'}</td>
+                <td>${item.title || 'Без названия'}</td>
+                <td style="color: var(--accent); font-weight: bold;">${item.price || 0} TM</td>
+                <td>${sellerName}</td>
+                <td>${item.createdAt ? new Date(item.createdAt).toLocaleDateString() : '-'}</td>
+                <td>${statusBadge}</td>
+                <td><div class="admin-actions"><button class="danger" onclick="deleteAdminListing('${item._id}')">Удалить</button></div></td>
+            </tr>
+            `}).join('');
+            
+    } catch (e) {
+        tbody.innerHTML = `<tr><td colspan="7" style="color: #ff4d4d;">Ошибка загрузки объявлений: ${e.message}</td></tr>`;
+    }
+}
 
         function loadStats() {
             const users = JSON.parse(localStorage.getItem('users') || '[]');
