@@ -719,7 +719,7 @@
                     <div class="admin-card">
                         <h3>Все транзакции</h3>
                         <table class="admin-table">
-                            <thead><tr><th>ID</th><th>Сервис</th><th>Пользователь</th><th>Операция</th><th>Сумма</th><th>Дата</th><th>Статус</th></tr></thead>
+                            <thead><tr><th>ID</th><th>Сервис</th><th>От кого</th><th>Кому</th><th>Сумма</th><th>Дата</th><th>Статус</th></tr></thead>
                             <tbody id="adminTxTableBody"><tr><td colspan="7">Загрузка...</td></tr></tbody>
                         </table>
                     </div>`;
@@ -924,37 +924,41 @@
                     return;
                 }
                 tbody.innerHTML = txs.map(tx => {
-                    // 1. Имя пользователя
-                    const userName = tx.userId?.username || (tx.userId ? 'ID: ' + String(tx.userId).slice(-6) : 'Система');
+                    // 1. Определяем отправителя и получателя
+                    const senderName = tx.sender?.username || 'Система';
+                    const recipientName = tx.recipient?.username || 'Система';
                     
-                    // 2. Операция (Перевод, Пополнение и т.д.)
+                    // 2. Красивый перевод типа операции
                     let typeLabel = tx.type || 'Операция';
                     if (typeLabel === 'transfer') typeLabel = 'Перевод';
-                    if (typeLabel === 'deposit') typeLabel = 'Пополнение';
-                    if (typeLabel === 'withdraw') typeLabel = 'Списание';
+                    else if (typeLabel === 'deposit') typeLabel = 'Пополнение';
+                    else if (typeLabel === 'withdrawal') typeLabel = 'Списание';
+                    else if (typeLabel === 'escrow_hold') typeLabel = 'Эскроу (Заморозка)';
+                    else if (typeLabel === 'escrow_release') typeLabel = 'Эскроу (Разморозка)';
+                    else if (typeLabel === 'payment') typeLabel = 'Оплата';
 
-                    // 3. Определение Сервиса (TM Bank / TM Pay / TM Coin)
-                    let serviceLabel = tx.service || tx.provider || tx.paymentMethod || tx.gateway;
-                    if (!serviceLabel) {
-                        // Если бэкенд не передал сервис, пытаемся угадать по валюте
-                        const curr = (tx.currency || '').toUpperCase();
-                        if (curr === 'TMPAY') serviceLabel = 'TM Pay';
-                        else if (curr === 'TMCOIN') serviceLabel = 'TM Coin';
-                        else serviceLabel = 'TM Bank';
-                    }
-
-                    // 4. Валюта (TMT, USD, TM Coin)
-                    const currencyLabel = tx.currency || 'TMT';
+                    // 3. Определение сервиса по валюте (из вашей модели)
+                    const isCoin = tx.currency === 'TM_COIN';
+                    const serviceLabel = isCoin ? 'TM Coin' : 'TM Bank';
+                    const currencyLabel = isCoin ? 'TM Coin' : 'TMT';
+                    
+                    // 4. Формируем статус
+                    const isSuccess = tx.status === 'completed' || tx.status === 'success';
+                    const statusStyle = isSuccess ? 'background: rgba(0,255,170,0.15); color: #00ffa3;' : 'background: rgba(255,150,0,0.15); color: #ffa500;';
+                    const statusText = tx.status ? tx.status.toUpperCase() : 'SUCCESS';
                     
                     return `
                     <tr>
                         <td>${tx._id ? tx._id.slice(-6) : '-'}</td>
                         <td><span class="badge admin" style="background: rgba(0,212,255,0.15); color: #00d4ff; border-color: rgba(0,212,255,0.3);">${serviceLabel}</span></td>
-                        <td>${userName}</td>
-                        <td><span style="font-size: 12px; color: var(--text-muted);">${typeLabel}</span></td>
+                        <td>${senderName}</td>
+                        <td>${recipientName}</td>
                         <td style="color: var(--accent); font-weight: bold;">${tx.amount || 0} ${currencyLabel}</td>
-                        <td>${tx.createdAt ? new Date(tx.createdAt).toLocaleDateString() : '-'}</td>
-                        <td><span class="badge user" style="background: rgba(0,255,170,0.15); color: #00ffa3;">${tx.status || 'success'}</span></td>
+                        <td>
+                            <div style="font-size: 12px; color: var(--text-muted); margin-bottom: 2px;">${typeLabel}</div>
+                            <div style="font-size: 11px;">${tx.createdAt ? new Date(tx.createdAt).toLocaleDateString() : '-'}</div>
+                        </td>
+                        <td><span class="badge user" style="${statusStyle}">${statusText}</span></td>
                     </tr>
                 `;}).join('');
             } catch (e) {

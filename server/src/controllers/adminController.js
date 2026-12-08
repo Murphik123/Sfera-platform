@@ -115,7 +115,7 @@ exports.getTransactions = async (req, res) => {
         const limit = parseInt(req.query.limit, 10) || 20;
 
         const transactions = await Transaction.find()
-            .populate('userId', 'username email')
+            .populate('sender', 'username email').populate('recipient', 'username email')
             .skip((page - 1) * limit)
             .limit(limit)
             .sort({ createdAt: -1 });
