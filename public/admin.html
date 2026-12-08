@@ -665,8 +665,8 @@
                     <div class="admin-card">
                         <h3>Все транзакции</h3>
                         <table class="admin-table">
-                            <thead><tr><th>ID</th><th>От кого</th><th>Кому</th><th>Сумма</th><th>Дата</th><th>Статус</th></tr></thead>
-                            <tbody id="adminTxTableBody"><tr><td colspan="6">Загрузка...</td></tr></tbody>
+                            <thead><tr><th>ID</th><th>Тип/Сервис</th><th>От кого</th><th>Кому</th><th>Сумма</th><th>Дата</th><th>Статус</th></tr></thead>
+                            <tbody id="adminTxTableBody"><tr><td colspan="7">Загрузка...</td></tr></tbody>
                         </table>
                     </div>`;
                 loadAdminTransactions();
@@ -800,15 +800,31 @@
                     return;
                 }
                 tbody.innerHTML = users.map(u => `
-                    <tr>
+                    <tr id="user-row-${u._id}">
                         <td>${u.username || 'N/A'}</td>
                         <td>${u.email || ''}</td>
                         <td><span class="badge ${u.role === 'admin' ? 'admin' : 'user'}">${u.role || 'user'}</span></td>
-                        <td><div class="admin-actions"><button class="danger">Удалить</button></div></td>
+                        <td><div class="admin-actions"><button class="danger" onclick="deleteAdminUser('${u._id}')">Удалить</button></div></td>
                     </tr>
                 `).join('');
             } catch (e) {
                 tbody.innerHTML = `<tr><td colspan="4" style="color: #ff4d4d;">Ошибка загрузки: ${e.message}</td></tr>`;
+            }
+        }
+
+        async function deleteAdminUser(userId) {
+            if (!confirm('Вы уверены, что хотите удалить этого пользователя?')) return;
+            try {
+                const res = await fetch('/api/admin/users/' + userId, {
+                    method: 'DELETE',
+                    headers: { 'Authorization': 'Bearer ' + (localStorage.getItem('token') || localStorage.getItem('sfera_token')) }
+                });
+                if (!res.ok) throw new Error('Ошибка удаления');
+                const row = document.getElementById('user-row-' + userId);
+                if (row) row.remove();
+                alert('Пользователь удален');
+            } catch (e) {
+                alert('Не удалось удалить: ' + e.message);
             }
         }
 
@@ -819,21 +835,29 @@
                 const res = await ovFetch('/api/admin/transactions');
                 const txs = res.transactions || res.data || res;
                 if (!Array.isArray(txs) || txs.length === 0) {
-                    tbody.innerHTML = '<tr><td colspan="6">Нет транзакций</td></tr>';
+                    tbody.innerHTML = '<tr><td colspan="7">Нет транзакций</td></tr>';
                     return;
                 }
-                tbody.innerHTML = txs.map(tx => `
+                tbody.innerHTML = txs.map(tx => {
+                    // Умный парсинг имен (если объект - берем username, если строка - обрезаем)
+                    const fromName = tx.from?.username || tx.senderId?.username || (typeof tx.from === 'string' ? tx.from.slice(-6) : 'Система');
+                    const toName = tx.to?.username || tx.receiverId?.username || (typeof tx.to === 'string' ? tx.to.slice(-6) : 'Система');
+                    // Определяем сервис
+                    const service = tx.service || tx.type || tx.currency || 'TM Coin';
+                    
+                    return `
                     <tr>
                         <td>${tx._id ? tx._id.slice(-6) : '-'}</td>
-                        <td>${tx.from?.username || tx.from || '-'}</td>
-                        <td>${tx.to?.username || tx.to || '-'}</td>
+                        <td><span style="color: var(--primary); font-weight: 600;">${service}</span></td>
+                        <td>${fromName}</td>
+                        <td>${toName}</td>
                         <td style="color: var(--accent); font-weight: bold;">${tx.amount || 0} TM</td>
                         <td>${tx.createdAt ? new Date(tx.createdAt).toLocaleDateString() : '-'}</td>
                         <td><span class="badge user" style="background: rgba(0,255,170,0.15); color: #00ffa3;">${tx.status || 'success'}</span></td>
                     </tr>
-                `).join('');
+                `}).join('');
             } catch (e) {
-                tbody.innerHTML = `<tr><td colspan="6" style="color: #ff4d4d;">Ошибка загрузки транзакций</td></tr>`;
+                tbody.innerHTML = `<tr><td colspan="7" style="color: #ff4d4d;">Ошибка загрузки транзакций: ${e.message}</td></tr>`;
             }
         }
 
